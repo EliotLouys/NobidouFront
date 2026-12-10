@@ -33,10 +33,6 @@ jobs:
           distribution: "zulu"
           java-version: "17"
 
-      - name: Setup Expo and EAS
-        uses: expo/expo-github-action@v8
-        with:
-          token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Install eas-cli via npm
         run: npm install -g eas-cli --engine-strict=false
@@ -57,6 +53,7 @@ jobs:
       - name: Build APK locally on GitHub Actions
         # Notice we are using the new 'release-apk' profile
         env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EXPO_PUBLIC_API_BASE_URL: ${{ secrets.API_BASE_URL }}
           EXPO_PUBLIC_STRAVA_REDIRECT_URI: ${{ secrets.STRAVA_REDIRECT_URI }}
         run: |
