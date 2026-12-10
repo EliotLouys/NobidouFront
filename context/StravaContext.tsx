@@ -21,7 +21,21 @@ import { StravaActivity } from "../types/strava";
 
 WebBrowser.maybeCompleteAuthSession();
 
-export type SportFilterType = "all" | "Ride" | "Run" | "Walk" | "Workout";
+export type SportFilterType = "all" | "Ride" | "Other";
+
+const RIDE_SPORT_TYPES: ReadonlySet<string> = new Set([
+  "Ride",
+  "EBikeRide",
+  "VirtualRide",
+  "GravelRide",
+  "MountainBikeRide",
+  "EMountainBikeRide",
+  "Handcycle",
+  "Velomobile",
+]);
+
+const getActivitySportType = (act: StravaActivity): string =>
+  act.sport_type ?? act.type ?? "";
 
 interface StravaContextType {
   activities: StravaActivity[];
@@ -135,26 +149,16 @@ export function StravaProvider({ children }: { children: ReactNode }) {
   // Recalcul automatique dès que l'API répond ou que l'utilisateur change de sport
   const filteredActivities = useMemo(() => {
     if (sportFilter === "all") return activities;
-    
+
     if (sportFilter === "Ride") {
-      return activities.filter(
-        (act) =>
-          act.type === "Ride" ||
-          act.type === "EBikeRide" ||
-          act.type === "VirtualRide",
+      return activities.filter((act) =>
+        RIDE_SPORT_TYPES.has(getActivitySportType(act)),
       );
     }
 
-    if (sportFilter === "Workout") {
-      return activities.filter(
-        (act) =>
-          act.type === "Workout" ||
-          act.type === "WeightTraining" ||
-          act.type === "Crossfit",
-      );
-    }
-
-    return activities.filter((act) => act.type === sportFilter);
+    return activities.filter(
+      (act) => !RIDE_SPORT_TYPES.has(getActivitySportType(act)),
+    );
   }, [activities, sportFilter]);
 
   const value = useMemo(() => ({

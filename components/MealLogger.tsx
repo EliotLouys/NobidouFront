@@ -14,14 +14,24 @@ import {
   StatusBar,
 } from "react-native";
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { searchFood, fetchOFFProduct, logMeal, createCustomFood, listCustomFoods, listRecipes } from "../services/nutrition";
+import {
+  searchFood,
+  fetchOFFProduct,
+  logMeal,
+  createCustomFood,
+  listCustomFoods,
+  listRecipes,
+  fetchRecentMeals,
+  RecentFoodItem,
+} from "../services/nutrition";
 import RecipeCreator from "./RecipeCreator";
 import FoodCreator from "./FoodCreator";
+import QuantityQuickPicker from "./QuantityQuickPicker";
 
 interface Props {
   visible: boolean;
   onClose: () => void;
-  onLogSuccess: () => void;
+  onLogSuccess: (keepOpen?: boolean) => void;
   mealType: string;
   date: Date;
 }
@@ -40,6 +50,12 @@ export default function MealLogger({ visible, onClose, onLogSuccess, mealType, d
   const [hasMore, setHasMore] = useState(true);
 
   const [isCustomMode, setIsCustomMode] = useState(false);
+  const [isQuickCalorieMode, setIsQuickCalorieMode] = useState(false);
+  const [quickName, setQuickName] = useState("");
+  const [quickKcal, setQuickKcal] = useState("");
+  const [quickProteins, setQuickProteins] = useState("");
+  const [quickCarbs, setQuickCarbs] = useState("");
+  const [quickFats, setQuickFats] = useState("");
   const [customName, setCustomName] = useState("");
   const [customKcal, setCustomKcal] = useState("");
   const [customProteins, setCustomProteins] = useState("");
@@ -52,6 +68,10 @@ export default function MealLogger({ visible, onClose, onLogSuccess, mealType, d
   const [isFoodCreatorVisible, setIsFoodCreatorVisible] = useState(false);
   const [selectedFoodForEdit, setSelectedFoodForEdit] = useState<any>(null);
   const [selectedRecipeForEdit, setSelectedRecipeForEdit] = useState<any>(null);
+  const [recentFoods, setRecentFoods] = useState<RecentFoodItem[]>([]);
+  const [frequentFoods, setFrequentFoods] = useState<RecentFoodItem[]>([]);
+  const [recentLoading, setRecentLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const [permission, requestPermission] = useCameraPermissions();
 
@@ -67,8 +87,22 @@ export default function MealLogger({ visible, onClose, onLogSuccess, mealType, d
     }
   };
 
+  const loadRecentMeals = async () => {
+    setRecentLoading(true);
+    try {
+      const data = await fetchRecentMeals();
+      setRecentFoods(data.recent || []);
+      setFrequentFoods(data.frequent || []);
+    } catch (err) {
+      console.error("Erreur chargement récents:", err);
+    } finally {
+      setRecentLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (visible) {
+      if (activeTab === 0 && query.trim().length === 0) loadRecentMeals();
       if (activeTab === 1) loadCustomFoods();
       if (activeTab === 2 && query.length < 3) loadRecipes();
     }
@@ -164,9 +198,63 @@ export default function MealLogger({ visible, onClose, onLogSuccess, mealType, d
     }
   };
 
-  const handleLog = async () => {
+  const selectItemWithDefaultQty = (item: any) => {
+    setSelectedItem(item);
+    const defaultQty =
+      typeof item.lastQuantityGrams === "number" && item.lastQuantityGrams > 0
+        ? Math.round(item.lastQuantityGrams)
+        : 100;
+    setQuantity(String(defaultQty));
+  };
+
+  const quickLogRecent = async (item: RecentFoodItem) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
-      if (isCustomMode) {
+      await logMeal({
+        name: item.name,
+        kcalPer100g: item.kcalPer100g,
+        proteins: item.proteins ?? undefined,
+        carbs: item.carbs ?? undefined,
+        fats: item.fats ?? undefined,
+        quantityGrams: item.lastQuantityGrams > 0 ? item.lastQuantityGrams : 100,
+        source: item.source,
+        externalId: item.externalId || undefined,
+        mealType,
+        consumedAt: date,
+      });
+      await loadRecentMeals();
+      onLogSuccess(true);
+    } catch (err) {
+      console.error("Erreur ajout rapide:", err);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleLog = async (keepOpen = false) => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      if (isQuickCalorieMode) {
+        const k = parseFloat(quickKcal);
+        if (!Number.isFinite(k) || k <= 0) return;
+        const p = parseFloat(quickProteins);
+        const c = parseFloat(quickCarbs);
+        const f = parseFloat(quickFats);
+        await logMeal({
+          name: quickName.trim() || "Ajout rapide",
+          kcalPer100g: k,
+          proteins: Number.isFinite(p) && p > 0 ? p : undefined,
+          carbs: Number.isFinite(c) && c > 0 ? c : undefined,
+          fats: Number.isFinite(f) && f > 0 ? f : undefined,
+          quantityGrams: 100,
+          source: "CUSTOM",
+          externalId: "QUICK_CALORIES",
+          mealType,
+          consumedAt: date,
+        });
+      } else if (isCustomMode) {
         let source = "CUSTOM";
         let externalId = undefined;
         const p = parseFloat(customProteins) || 0;
@@ -213,16 +301,24 @@ export default function MealLogger({ visible, onClose, onLogSuccess, mealType, d
         });
       }
       resetForm();
-      onLogSuccess();
+      if (keepOpen) {
+        loadRecentMeals();
+      }
+      onLogSuccess(keepOpen);
     } catch (err) {
       console.error("Erreur log meal:", err);
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const resetForm = () => {
     setQuery(""); setResults([]); setSelectedItem(null); setQuantity("100");
     setActiveTab(0);
-    setIsCustomMode(false); setCustomName(""); setCustomKcal("");
+    setIsCustomMode(false); setIsQuickCalorieMode(false);
+    setQuickName(""); setQuickKcal("");
+    setQuickProteins(""); setQuickCarbs(""); setQuickFats("");
+    setCustomName(""); setCustomKcal("");
     setCustomProteins(""); setCustomCarbs(""); setCustomFats("");
     setSaveForFuture(true); setScanning(false);
     setSelectedFoodForEdit(null); setSelectedRecipeForEdit(null);
@@ -250,7 +346,7 @@ export default function MealLogger({ visible, onClose, onLogSuccess, mealType, d
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {!selectedItem && !isCustomMode ? (
+          {!selectedItem && !isCustomMode && !isQuickCalorieMode ? (
             <>
               <View style={styles.tabRow}>
                 <TouchableOpacity 
@@ -298,9 +394,20 @@ export default function MealLogger({ visible, onClose, onLogSuccess, mealType, d
               )}
 
               {activeTab === 0 && !scanning && (
-                <TouchableOpacity style={styles.customToggleBtn} onPress={() => setIsCustomMode(true)}>
-                  <Text style={styles.customToggleText}>+ Ajouter un aliment personnalisé</Text>
-                </TouchableOpacity>
+                <View style={styles.quickActionRow}>
+                  <TouchableOpacity
+                    style={styles.quickCalBtn}
+                    onPress={() => setIsQuickCalorieMode(true)}
+                  >
+                    <Text style={styles.quickCalBtnText}>⚡ Ajout rapide (kcal)</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.customToggleBtn}
+                    onPress={() => setIsCustomMode(true)}
+                  >
+                    <Text style={styles.customToggleText}>+ Aliment perso</Text>
+                  </TouchableOpacity>
+                </View>
               )}
 
               {scanning && (
@@ -330,8 +437,90 @@ export default function MealLogger({ visible, onClose, onLogSuccess, mealType, d
                 <ActivityIndicator style={{ marginTop: 20 }} color="#fc4c02" />
               ) : !scanning && (
                 <>
+                  {activeTab === 0 && query.trim().length === 0 && results.length === 0 && (
+                    <View style={styles.quickSections}>
+                      {recentLoading && recentFoods.length === 0 && frequentFoods.length === 0 ? (
+                        <ActivityIndicator style={{ marginTop: 12 }} color="#fc4c02" />
+                      ) : (
+                        <>
+                          {frequentFoods.length > 0 && (
+                            <View style={styles.quickBlock}>
+                              <Text style={styles.quickSectionTitle}>⭐ Fréquents</Text>
+                              <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={styles.frequentRow}
+                              >
+                                {frequentFoods.map((item, idx) => (
+                                  <TouchableOpacity
+                                    key={`freq-${idx}`}
+                                    style={styles.frequentCard}
+                                    onPress={() => selectItemWithDefaultQty(item)}
+                                  >
+                                    <Text style={styles.frequentName} numberOfLines={2}>
+                                      {item.name}
+                                    </Text>
+                                    <Text style={styles.frequentMeta}>
+                                      {Math.round(item.kcalPer100g)} kcal/100g • {item.count}×
+                                    </Text>
+                                    <TouchableOpacity
+                                      style={styles.quickLogChip}
+                                      onPress={(e) => {
+                                        e.stopPropagation();
+                                        quickLogRecent(item);
+                                      }}
+                                      disabled={submitting}
+                                    >
+                                      <Text style={styles.quickLogChipText}>
+                                        ⚡ +{Math.round(item.lastQuantityGrams)}g
+                                      </Text>
+                                    </TouchableOpacity>
+                                  </TouchableOpacity>
+                                ))}
+                              </ScrollView>
+                            </View>
+                          )}
+
+                          {recentFoods.length > 0 && (
+                            <View style={styles.quickBlock}>
+                              <Text style={styles.quickSectionTitle}>🕘 Récents</Text>
+                              {recentFoods.map((item, idx) => (
+                                <TouchableOpacity
+                                  key={`rec-${idx}`}
+                                  style={styles.recentRow}
+                                  onPress={() => selectItemWithDefaultQty(item)}
+                                >
+                                  <View style={styles.recentInfo}>
+                                    <Text style={styles.resultName} numberOfLines={1}>
+                                      {item.name}
+                                    </Text>
+                                    <Text style={styles.resultKcal}>
+                                      {Math.round(item.kcalPer100g)} kcal/100g • Dernier: {Math.round(item.lastQuantityGrams)}g
+                                    </Text>
+                                  </View>
+                                  <TouchableOpacity
+                                    style={styles.quickLogBtn}
+                                    onPress={(e) => {
+                                      e.stopPropagation();
+                                      quickLogRecent(item);
+                                    }}
+                                    disabled={submitting}
+                                  >
+                                    <Text style={styles.quickLogBtnText}>
+                                      +{Math.round(item.lastQuantityGrams)}g
+                                    </Text>
+                                  </TouchableOpacity>
+                                </TouchableOpacity>
+                              ))}
+                            </View>
+                          )}
+                        </>
+                      )}
+                    </View>
+                  )}
+
                   {results.map((item, index) => (
-                    <TouchableOpacity key={index} style={styles.resultItem} onPress={() => setSelectedItem(item)}>
+                    <TouchableOpacity key={index} style={styles.resultItem} onPress={() => selectItemWithDefaultQty(item)}>
                       <View style={styles.resultHeader}>
                         <Text style={styles.resultName}>{item.name}</Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -400,50 +589,171 @@ export default function MealLogger({ visible, onClose, onLogSuccess, mealType, d
             </>
           ) : (
             <View style={styles.formContainer}>
-              {isCustomMode ? (
+              {isQuickCalorieMode ? (
                 <>
-                  <View style={styles.inputGroup}>
-                    <Text style={styles.label}>Nom de l'aliment</Text>
-                    <TextInput style={styles.textInput} value={customName} onChangeText={setCustomName} />
+                  <View style={styles.selectedHeader}>
+                    <Text style={styles.selectedName}>⚡ Ajout rapide</Text>
+                    <Text style={styles.selectedKcal}>
+                      Entrez directement vos calories sans peser
+                    </Text>
                   </View>
                   <View style={styles.inputGroup}>
-                    <Text style={styles.label}>Calories pour 100g</Text>
-                    <TextInput style={styles.textInput} keyboardType="numeric" value={customKcal} onChangeText={setCustomKcal} />
+                    <Text style={styles.label}>Nom (optionnel)</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      placeholder="Ex: Resto, Sandwich, Café..."
+                      value={quickName}
+                      onChangeText={setQuickName}
+                    />
+                  </View>
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.label}>Calories totales (kcal)</Text>
+                    <TextInput
+                      style={styles.qtyInput}
+                      keyboardType="numeric"
+                      placeholder="ex: 450"
+                      value={quickKcal}
+                      onChangeText={setQuickKcal}
+                      autoFocus
+                    />
+                    <View style={styles.quickKcalPresets}>
+                      {[150, 300, 500, 750, 1000].map((kcal) => (
+                        <TouchableOpacity
+                          key={kcal}
+                          style={[
+                            styles.quickKcalChip,
+                            parseFloat(quickKcal) === kcal && styles.quickKcalChipActive,
+                          ]}
+                          onPress={() => setQuickKcal(String(kcal))}
+                        >
+                          <Text
+                            style={[
+                              styles.quickKcalChipText,
+                              parseFloat(quickKcal) === kcal && styles.quickKcalChipTextActive,
+                            ]}
+                          >
+                            {kcal}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
                   </View>
                   <View style={styles.macroGrid}>
-                    <View style={styles.macroBox}><Text style={styles.macroLabel}>Prot. (g)</Text><TextInput style={styles.macroInput} keyboardType="numeric" value={customProteins} onChangeText={setCustomProteins} /></View>
-                    <View style={styles.macroBox}><Text style={styles.macroLabel}>Gluc. (g)</Text><TextInput style={styles.macroInput} keyboardType="numeric" value={customCarbs} onChangeText={setCustomCarbs} /></View>
-                    <View style={styles.macroBox}><Text style={styles.macroLabel}>Lip. (g)</Text><TextInput style={styles.macroInput} keyboardType="numeric" value={customFats} onChangeText={setCustomFats} /></View>
+                    <View style={styles.macroBox}>
+                      <Text style={styles.macroLabel}>Prot. (g)</Text>
+                      <TextInput
+                        style={styles.macroInput}
+                        keyboardType="numeric"
+                        placeholder="opt."
+                        value={quickProteins}
+                        onChangeText={setQuickProteins}
+                      />
+                    </View>
+                    <View style={styles.macroBox}>
+                      <Text style={styles.macroLabel}>Gluc. (g)</Text>
+                      <TextInput
+                        style={styles.macroInput}
+                        keyboardType="numeric"
+                        placeholder="opt."
+                        value={quickCarbs}
+                        onChangeText={setQuickCarbs}
+                      />
+                    </View>
+                    <View style={styles.macroBox}>
+                      <Text style={styles.macroLabel}>Lip. (g)</Text>
+                      <TextInput
+                        style={styles.macroInput}
+                        keyboardType="numeric"
+                        placeholder="opt."
+                        value={quickFats}
+                        onChangeText={setQuickFats}
+                      />
+                    </View>
                   </View>
-                  <TouchableOpacity style={styles.checkboxRow} onPress={() => setSaveForFuture(!saveForFuture)}>
-                    <View style={[styles.checkbox, saveForFuture && styles.checkboxActive]}>{saveForFuture && <Text style={styles.checkIcon}>✓</Text>}</View>
-                    <Text style={styles.checkboxLabel}>Enregistrer dans "Mes Aliments"</Text>
-                  </TouchableOpacity>
+
+                  <View style={styles.btnRow}>
+                    <TouchableOpacity
+                      style={styles.backBtn}
+                      onPress={() => setIsQuickCalorieMode(false)}
+                    >
+                      <Text style={styles.backBtnText}>RETOUR</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.addAnotherBtn}
+                      onPress={() => handleLog(true)}
+                      disabled={submitting || !(parseFloat(quickKcal) > 0)}
+                    >
+                      <Text style={styles.addAnotherBtnText}>+ AUTRE</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.validBtn}
+                      onPress={() => handleLog(false)}
+                      disabled={submitting || !(parseFloat(quickKcal) > 0)}
+                    >
+                      <Text style={styles.validBtnText}>VALIDER</Text>
+                    </TouchableOpacity>
+                  </View>
                 </>
               ) : (
-                <View style={styles.selectedHeader}>
-                  <Text style={styles.selectedName}>{selectedItem.name}</Text>
-                  <Text style={styles.selectedKcal}>{Math.round(selectedItem.kcalPer100g)} kcal / 100g</Text>
-                </View>
+                <>
+                  {isCustomMode ? (
+                    <>
+                      <View style={styles.inputGroup}>
+                        <Text style={styles.label}>Nom de l&apos;aliment</Text>
+                        <TextInput style={styles.textInput} value={customName} onChangeText={setCustomName} />
+                      </View>
+                      <View style={styles.inputGroup}>
+                        <Text style={styles.label}>Calories pour 100g</Text>
+                        <TextInput style={styles.textInput} keyboardType="numeric" value={customKcal} onChangeText={setCustomKcal} />
+                      </View>
+                      <View style={styles.macroGrid}>
+                        <View style={styles.macroBox}><Text style={styles.macroLabel}>Prot. (g)</Text><TextInput style={styles.macroInput} keyboardType="numeric" value={customProteins} onChangeText={setCustomProteins} /></View>
+                        <View style={styles.macroBox}><Text style={styles.macroLabel}>Gluc. (g)</Text><TextInput style={styles.macroInput} keyboardType="numeric" value={customCarbs} onChangeText={setCustomCarbs} /></View>
+                        <View style={styles.macroBox}><Text style={styles.macroLabel}>Lip. (g)</Text><TextInput style={styles.macroInput} keyboardType="numeric" value={customFats} onChangeText={setCustomFats} /></View>
+                      </View>
+                      <TouchableOpacity style={styles.checkboxRow} onPress={() => setSaveForFuture(!saveForFuture)}>
+                        <View style={[styles.checkbox, saveForFuture && styles.checkboxActive]}>{saveForFuture && <Text style={styles.checkIcon}>✓</Text>}</View>
+                        <Text style={styles.checkboxLabel}>Enregistrer dans &quot;Mes Aliments&quot;</Text>
+                      </TouchableOpacity>
+                    </>
+                  ) : (
+                    <View style={styles.selectedHeader}>
+                      <Text style={styles.selectedName}>{selectedItem.name}</Text>
+                      <Text style={styles.selectedKcal}>{Math.round(selectedItem.kcalPer100g)} kcal / 100g</Text>
+                    </View>
+                  )}
+
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.label}>Quantité (en grammes)</Text>
+                    <TextInput style={styles.qtyInput} keyboardType="numeric" value={quantity} onChangeText={setQuantity} />
+                    <QuantityQuickPicker value={quantity} onSelect={setQuantity} />
+                  </View>
+
+                  <Text style={styles.totalKcal}>
+                    Total: {Math.round(((isCustomMode ? parseFloat(customKcal) : selectedItem.kcalPer100g) * (parseFloat(quantity) || 0)) / 100)} kcal
+                  </Text>
+
+                  <View style={styles.btnRow}>
+                    <TouchableOpacity style={styles.backBtn} onPress={() => isCustomMode ? setIsCustomMode(false) : setSelectedItem(null)}>
+                      <Text style={styles.backBtnText}>RETOUR</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.addAnotherBtn}
+                      onPress={() => handleLog(true)}
+                      disabled={submitting || (isCustomMode && (!customName || !customKcal))}
+                    >
+                      <Text style={styles.addAnotherBtnText}>+ AUTRE</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.validBtn}
+                      onPress={() => handleLog(false)}
+                      disabled={submitting || (isCustomMode && (!customName || !customKcal))}
+                    >
+                      <Text style={styles.validBtnText}>VALIDER</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
               )}
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>Quantité (en grammes)</Text>
-                <TextInput style={styles.qtyInput} keyboardType="numeric" value={quantity} onChangeText={setQuantity} />
-              </View>
-
-              <Text style={styles.totalKcal}>
-                Total: {Math.round(((isCustomMode ? parseFloat(customKcal) : selectedItem.kcalPer100g) * (parseFloat(quantity) || 0)) / 100)} kcal
-              </Text>
-
-              <View style={styles.btnRow}>
-                <TouchableOpacity style={styles.backBtn} onPress={() => isCustomMode ? setIsCustomMode(false) : setSelectedItem(null)}>
-                  <Text style={styles.backBtnText}>RETOUR</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.validBtn} onPress={handleLog} disabled={isCustomMode && (!customName || !customKcal)}>
-                  <Text style={styles.validBtnText}>VALIDER</Text>
-                </TouchableOpacity>
-              </View>
             </View>
           )}
         </ScrollView>
@@ -489,8 +799,16 @@ const styles = StyleSheet.create({
   scanBtnIcon: { fontSize: 24 },
   searchBtn: { backgroundColor: "#111827", width: 56, borderRadius: 12, justifyContent: "center", alignItems: "center" },
   searchBtnIcon: { fontSize: 20 },
-  customToggleBtn: { paddingVertical: 15, alignItems: "center" },
-  customToggleText: { color: "#fc4c02", fontWeight: "700", fontSize: 14 },
+  quickActionRow: { flexDirection: "row", gap: 8, marginBottom: 12 },
+  quickCalBtn: { flex: 1.2, paddingVertical: 11, borderRadius: 10, backgroundColor: "#fff7ed", borderWidth: 1, borderColor: "#fed7aa", alignItems: "center" },
+  quickCalBtnText: { color: "#fc4c02", fontWeight: "800", fontSize: 13 },
+  customToggleBtn: { flex: 1, paddingVertical: 11, borderRadius: 10, backgroundColor: "#f3f4f6", alignItems: "center" },
+  customToggleText: { color: "#374151", fontWeight: "700", fontSize: 13 },
+  quickKcalPresets: { flexDirection: "row", gap: 8, marginTop: 10 },
+  quickKcalChip: { flex: 1, paddingVertical: 9, borderRadius: 10, backgroundColor: "#f3f4f6", borderWidth: 1, borderColor: "#e5e7eb", alignItems: "center" },
+  quickKcalChipActive: { backgroundColor: "#fff7ed", borderColor: "#fc4c02" },
+  quickKcalChipText: { fontSize: 13, fontWeight: "700", color: "#374151" },
+  quickKcalChipTextActive: { color: "#fc4c02" },
   cameraWrapper: { height: 350, borderRadius: 24, overflow: "hidden", backgroundColor: "#000", marginBottom: 20 },
   camera: { flex: 1 },
   finderContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)' },
@@ -533,8 +851,23 @@ const styles = StyleSheet.create({
   btnRow: { flexDirection: "row", gap: 12 },
   backBtn: { flex: 1, padding: 18, borderRadius: 15, borderWidth: 1, borderColor: "#d1d5db", alignItems: "center" },
   backBtnText: { fontWeight: "700", color: "#4b5563" },
-  validBtn: { flex: 2, padding: 18, borderRadius: 15, backgroundColor: "#fc4c02", alignItems: "center" },
+  addAnotherBtn: { flex: 1.2, padding: 18, borderRadius: 15, backgroundColor: "#fff7ed", borderWidth: 1, borderColor: "#fc4c02", alignItems: "center" },
+  addAnotherBtnText: { color: "#fc4c02", fontWeight: "700" },
+  validBtn: { flex: 1.5, padding: 18, borderRadius: 15, backgroundColor: "#fc4c02", alignItems: "center" },
   validBtnText: { color: "#fff", fontWeight: "700" },
+  quickSections: { marginTop: 4, marginBottom: 12 },
+  quickBlock: { marginBottom: 18 },
+  quickSectionTitle: { fontSize: 13, fontWeight: "800", color: "#6b7280", textTransform: "uppercase", letterSpacing: 0.6, marginBottom: 10 },
+  frequentRow: { gap: 10, paddingRight: 8 },
+  frequentCard: { width: 155, backgroundColor: "#f9fafb", borderRadius: 14, padding: 12, borderWidth: 1, borderColor: "#e5e7eb", justifyContent: "space-between" },
+  frequentName: { fontSize: 14, fontWeight: "700", color: "#111827", marginBottom: 4 },
+  frequentMeta: { fontSize: 12, color: "#6b7280", marginBottom: 10 },
+  quickLogChip: { backgroundColor: "#fff7ed", borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10, alignItems: "center", borderWidth: 1, borderColor: "#fed7aa" },
+  quickLogChipText: { color: "#fc4c02", fontWeight: "800", fontSize: 12 },
+  recentRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f3f4f6", gap: 10 },
+  recentInfo: { flex: 1 },
+  quickLogBtn: { backgroundColor: "#fff7ed", borderWidth: 1, borderColor: "#fed7aa", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
+  quickLogBtnText: { color: "#fc4c02", fontWeight: "800", fontSize: 13 },
   inputGroup: { marginBottom: 20 },
   tabRow: { flexDirection: "row", backgroundColor: "#f3f4f6", borderRadius: 12, padding: 4, marginBottom: 15 },
   tab: { flex: 1, paddingVertical: 10, alignItems: "center", borderRadius: 10 },
