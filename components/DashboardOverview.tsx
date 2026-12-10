@@ -1,5 +1,8 @@
 import React from "react";
-import { View, Text, StyleSheet, ScrollView } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
+import { StravaActivity } from "../types/strava";
+import { SportFilterType } from "../context/StravaContext";
+import StravaRecapCard from "./StravaRecapCard";
 
 interface DailyStat {
   date: string;
@@ -12,9 +15,18 @@ interface DailyStat {
 interface Props {
   stats: {
     count: number;
-    distance: number; 
-    movingTime: number; 
+    distance: number;
+    movingTime: number;
     calories: number; // Valeur affichée (soit Total, soit Sport selon le toggle)
+    stravaCalories?: number;
+    elevationGain?: number;
+    averageSpeed?: number;
+    maxSpeed?: number;
+    averageHeartrate?: number | null;
+    averageWatts?: number | null;
+    commuteCount?: number;
+    prCount?: number;
+    activities?: StravaActivity[];
     activeBurned?: number;
     naturalBurned?: number;
     consumed: number;
@@ -29,10 +41,14 @@ interface Props {
     };
   };
   showOnlySport: boolean; // Nouveau prop pour piloter le graphique
+  sportFilter?: SportFilterType;
 }
 
-export default function DashboardOverview({ stats, showOnlySport }: Props) {
-  const distanceKm = (stats.distance / 1000).toFixed(1);
+export default function DashboardOverview({
+  stats,
+  showOnlySport,
+  sportFilter,
+}: Props) {
   const kcalBurned = Math.round(stats.calories);
   const kcalConsumed = Math.round(stats.consumed);
   const netKcal = kcalConsumed - kcalBurned;
@@ -45,15 +61,8 @@ export default function DashboardOverview({ stats, showOnlySport }: Props) {
   const protGoal = goals?.proteins || 0;
   const carbsGoal = goals?.carbs || 0;
   const fatsGoal = goals?.fats || 0;
-  
-  const hasFullData = stats.dailyStats && stats.dailyStats.length > 0;
 
-  const formatTime = (seconds: number) => {
-    if (!seconds) return "0m";
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    return h > 0 ? `${h}h${m.toString().padStart(2, "0")}` : `${m}m`;
-  };
+  const hasFullData = stats.dailyStats && stats.dailyStats.length > 0;
 
   const renderProgressBar = (label: string, eaten: number, goal: number, color: string) => {
     const progress = goal > 0 ? Math.min(eaten / goal, 1) : 0;
@@ -197,17 +206,22 @@ export default function DashboardOverview({ stats, showOnlySport }: Props) {
         </Text>
       </View>
 
-      <Text style={styles.sectionTitle}>Activités Strava</Text>
-      <View style={styles.statsGrid}>
-        <View style={styles.statBox}>
-          <Text style={styles.statValue}>🚲 {distanceKm}</Text>
-          <Text style={styles.statLabel}>Km Parcourus</Text>
-        </View>
-        <View style={styles.statBox}>
-          <Text style={styles.statValue}>⏱️ {formatTime(stats.movingTime)}</Text>
-          <Text style={styles.statLabel}>Temps d'activité</Text>
-        </View>
-      </View>
+      <Text style={styles.sectionTitle}>Récap Strava</Text>
+      <StravaRecapCard
+        count={stats.count}
+        distance={stats.distance}
+        movingTime={stats.movingTime}
+        elevationGain={stats.elevationGain ?? 0}
+        averageSpeed={stats.averageSpeed ?? 0}
+        maxSpeed={stats.maxSpeed ?? 0}
+        averageHeartrate={stats.averageHeartrate ?? null}
+        averageWatts={stats.averageWatts ?? null}
+        commuteCount={stats.commuteCount ?? 0}
+        prCount={stats.prCount ?? 0}
+        stravaCalories={stats.stravaCalories ?? stats.calories}
+        activities={stats.activities ?? []}
+        sportFilter={sportFilter}
+      />
     </View>
   );
 }
@@ -311,21 +325,6 @@ const styles = StyleSheet.create({
   legendItem: { flexDirection: "row", alignItems: "center", gap: 6 },
   legendColor: { width: 10, height: 10, borderRadius: 3 },
   legendText: { fontSize: 11, color: "#6b7280", fontWeight: "700" },
-
-  statsGrid: { flexDirection: "row", gap: 12, marginTop: 4 },
-  statBox: {
-    flex: 1,
-    backgroundColor: "#fff",
-    padding: 16,
-    borderRadius: 16,
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 3,
-  },
-  statValue: { fontSize: 18, fontWeight: "800", color: "#111827", marginBottom: 4 },
-  statLabel: { fontSize: 11, color: "#6b7280", fontWeight: "600" },
 
   macroCard: {
     backgroundColor: "#fff",

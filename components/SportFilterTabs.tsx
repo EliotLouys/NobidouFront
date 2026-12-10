@@ -13,8 +13,7 @@ export default function SportFilterTabs({
 }: Props) {
   const filters: { label: string; value: SportFilterType }[] = [
     { label: "Vélo", value: "Ride" },
-    { label: "Course", value: "Run" },
-    { label: "Divers", value: "Workout" },
+    { label: "Divers", value: "Other" },
     { label: "Tout", value: "all" },
   ];
 

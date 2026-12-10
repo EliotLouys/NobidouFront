@@ -18,7 +18,19 @@ import { useStrava } from "../../context/StravaContext";
 import { useActivityStats } from "../../hooks/useActivityStats";
 import DashboardOverview from "../../components/DashboardOverview";
 import SportFilterTabs from "../../components/SportFilterTabs";
-import { fetchDashboardStats } from "../../services/nutrition";
+import MealLogger from "../../components/MealLogger";
+import {
+  fetchDashboardStats,
+  fetchMealStreak,
+  MealStreakResponse,
+} from "../../services/nutrition";
+
+const getDefaultMealTypeForHour = (hour: number): string => {
+  if (hour < 11) return "BREAKFAST";
+  if (hour < 15) return "LUNCH";
+  if (hour < 18) return "SNACK";
+  return "DINNER";
+};
 
 // Configuration de la locale en français pour le calendrier
 LocaleConfig.locales["fr"] = {
@@ -63,6 +75,8 @@ export default function DashboardScreen() {
   const [nutritionLoading, setNutritionLoading] = useState(false);
   const [showOnlySport, setShowOnlySport] = useState(false);
   const [excludeFuture, setExcludeFuture] = useState(true);
+  const [isQuickLoggerVisible, setIsQuickLoggerVisible] = useState(false);
+  const [streak, setStreak] = useState<MealStreakResponse | null>(null);
 
   // Use a ref to prevent unnecessary re-fetches if the component re-renders for non-data reasons
   const lastFetchRef = useRef("");
@@ -102,17 +116,29 @@ export default function DashboardScreen() {
     }
   }, [selectedDate, viewMode, isAuthenticated, sportFilter, excludeFuture]);
 
+  const loadStreak = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const data = await fetchMealStreak();
+      setStreak(data);
+    } catch {
+      // Streak badge is non-critical
+    }
+  }, [isAuthenticated]);
+
   // Handle data loading on parameter change
   useEffect(() => {
     loadNutrition();
-  }, [loadNutrition]);
+    loadStreak();
+  }, [loadNutrition, loadStreak]);
 
   // Refresh only when tab gains focus
   useFocusEffect(
     useCallback(() => {
       // Force refresh on focus, but don't add loadNutrition to avoid loops
-      refresh(); 
-    }, [refresh])
+      refresh();
+      loadStreak();
+    }, [refresh, loadStreak])
   );
 
   const dateLabel = useMemo(() => {
@@ -175,10 +201,19 @@ export default function DashboardScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
-          <Text style={styles.headerTitle}>Vue d'ensemble</Text>
-          {(stravaLoading || nutritionLoading) && (
-            <ActivityIndicator size="small" color="#fc4c02" />
-          )}
+          <Text style={styles.headerTitle}>Vue d&apos;ensemble</Text>
+          <View style={styles.headerRight}>
+            {streak && (
+              <View style={styles.streakPill}>
+                <Text style={styles.streakPillText}>
+                  🔥 {streak.currentStreak}j
+                </Text>
+              </View>
+            )}
+            {(stravaLoading || nutritionLoading) && (
+              <ActivityIndicator size="small" color="#fc4c02" />
+            )}
+          </View>
         </View>
 
         <SportFilterTabs
@@ -237,6 +272,7 @@ export default function DashboardScreen() {
             calories: showOnlySport
               ? nutritionData?.activeBurned || activityStats.calories
               : nutritionData?.burned || activityStats.calories,
+            stravaCalories: activityStats.calories,
             consumed: nutritionData?.consumed || 0,
             consumedProteins: nutritionData?.consumedProteins || 0,
             consumedCarbs: nutritionData?.consumedCarbs || 0,
@@ -245,9 +281,30 @@ export default function DashboardScreen() {
             dailyStats: nutritionData?.dailyStats || [],
           }}
           showOnlySport={showOnlySport}
+          sportFilter={sportFilter}
         />
-        <View style={{ height: 30 }} />
+        <View style={{ height: 80 }} />
       </ScrollView>
+
+      <TouchableOpacity
+        style={styles.fab}
+        onPress={() => setIsQuickLoggerVisible(true)}
+      >
+        <Text style={styles.fabText}>+ Repas</Text>
+      </TouchableOpacity>
+
+      <MealLogger
+        visible={isQuickLoggerVisible}
+        onClose={() => setIsQuickLoggerVisible(false)}
+        onLogSuccess={(keepOpen) => {
+          if (!keepOpen) setIsQuickLoggerVisible(false);
+          lastFetchRef.current = "";
+          loadNutrition(true);
+          loadStreak();
+        }}
+        mealType={getDefaultMealTypeForHour(new Date().getHours())}
+        date={new Date()}
+      />
 
       <Modal visible={showCalendar} animationType="slide" transparent={true}>
           <View style={styles.modalOverlay}>
@@ -323,6 +380,31 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   headerTitle: { fontSize: 24, fontWeight: "bold", color: "#111827" },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 10 },
+  streakPill: {
+    backgroundColor: "#fff7ed",
+    borderWidth: 1,
+    borderColor: "#fed7aa",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  streakPillText: { fontSize: 13, fontWeight: "800", color: "#ea580c" },
+  fab: {
+    position: "absolute",
+    right: 18,
+    bottom: 18,
+    backgroundColor: "#fc4c02",
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    borderRadius: 999,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  fabText: { color: "#fff", fontWeight: "800", fontSize: 15 },
   emptyContainer: { padding: 40, alignItems: "center", flex: 1, justifyContent: 'center' },
   emptyText: { color: "#6b7280", fontSize: 15, fontStyle: "italic", textAlign: 'center' },
   cta: {

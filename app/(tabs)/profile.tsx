@@ -72,16 +72,20 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleBackfill = async () => {
+  const handleBackfill = async (forceRefresh = false) => {
     setSyncing(true);
     try {
-      await backfillStrava();
+      const res = await backfillStrava(forceRefresh);
       await refresh();
+      const details =
+        res.inserted !== undefined
+          ? `\n(${res.inserted} ajoutée(s), ${res.updated ?? 0} mise(s) à jour, ${res.skipped ?? 0} inchangée(s))`
+          : "";
       Alert.alert(
         "Synchronisation",
-        "Vos activités Strava ont été récupérées avec succès !",
+        `Vos activités Strava ont été récupérées avec succès !${details}`,
       );
-    } catch (err) {
+    } catch {
       Alert.alert("Erreur", "La synchronisation a échoué.");
     } finally {
       setSyncing(false);
@@ -262,18 +266,27 @@ export default function ProfileScreen() {
         <View style={styles.syncCard}>
           <Text style={styles.syncTitle}>Données Strava</Text>
           <Text style={styles.syncSubtitle}>
-            Si vos trajets récents n'apparaissent pas, forcez une synchronisation.
+            Si vos trajets récents ou leurs tracés n&apos;apparaissent pas, lancez une synchronisation.
           </Text>
           <TouchableOpacity
             style={[styles.syncBtn, syncing && styles.syncBtnDisabled]}
-            onPress={handleBackfill}
+            onPress={() => handleBackfill(false)}
             disabled={syncing}
           >
             {syncing ? (
               <ActivityIndicator color="#fc4c02" />
             ) : (
-              <Text style={styles.syncBtnText}>🔄 SYNCHRONISER L'HISTORIQUE</Text>
+              <Text style={styles.syncBtnText}>🔄 SYNCHRONISER L&apos;HISTORIQUE</Text>
             )}
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.forceSyncBtn, syncing && styles.syncBtnDisabled]}
+            onPress={() => handleBackfill(true)}
+            disabled={syncing}
+          >
+            <Text style={styles.forceSyncBtnText}>
+              ♻️ Forcer la mise à jour complète (tracés, D+, vitesses)
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -383,6 +396,17 @@ const styles = StyleSheet.create({
   },
   syncBtnDisabled: { opacity: 0.5 },
   syncBtnText: { color: "#fc4c02", fontWeight: "800", fontSize: 14 },
+  forceSyncBtn: {
+    marginTop: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: "#f8fafc",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    alignItems: "center",
+  },
+  forceSyncBtnText: { color: "#475569", fontWeight: "700", fontSize: 12 },
   logoutBtn: {
     marginTop: 40,
     padding: 16,

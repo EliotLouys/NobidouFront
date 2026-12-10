@@ -144,12 +144,92 @@ export const deleteCustomFood = async (id: string): Promise<void> => {
   return request<void>(`/food/custom/${id}`, "DELETE");
 };
 
-export const backfillStrava = async (): Promise<any> => {
-  return request<any>("/strava/backfill", "POST");
+export interface BackfillResponse {
+  message: string;
+  inserted?: number;
+  updated?: number;
+  skipped?: number;
+}
+
+export const backfillStrava = async (refresh = false): Promise<BackfillResponse> => {
+  return request<BackfillResponse>(
+    `/strava/backfill${refresh ? "?refresh=true" : ""}`,
+    "POST",
+  );
 };
 
 export const deleteMeal = async (id: string): Promise<void> => {
   return request<void>(`/meals/${id}`, "DELETE");
+};
+
+export interface RecentFoodItem {
+  name: string;
+  source: "OPEN_FOOD_FACTS" | "CIQUAL" | "CUSTOM" | "USER_FOOD" | "RECIPE";
+  externalId: string | null;
+  kcalPer100g: number;
+  proteins: number | null;
+  carbs: number | null;
+  fats: number | null;
+  lastQuantityGrams: number;
+  count: number;
+  lastUsedAt: string;
+}
+
+export interface RecentMealsResponse {
+  recent: RecentFoodItem[];
+  frequent: RecentFoodItem[];
+}
+
+export const fetchRecentMeals = async (): Promise<RecentMealsResponse> => {
+  return request<RecentMealsResponse>("/meals/recent");
+};
+
+export const updateMealQuantity = async (
+  id: string,
+  quantityGrams: number,
+): Promise<MealLog> => {
+  return request<MealLog>(`/meals/${id}`, "PUT", { quantityGrams });
+};
+
+export const fetchMealStreak = async (): Promise<MealStreakResponse> => {
+  const tzOffsetMinutes = new Date().getTimezoneOffset();
+  return request<MealStreakResponse>(
+    `/meals/streak?tzOffsetMinutes=${tzOffsetMinutes}`,
+  );
+};
+
+export interface MealStreakDay {
+  date: string;
+  label: string;
+  count: number;
+  logged: boolean;
+  isToday: boolean;
+}
+
+export interface MealStreakResponse {
+  currentStreak: number;
+  bestStreak: number;
+  loggedToday: boolean;
+  daysLoggedLast30: number;
+  last7Days: MealStreakDay[];
+}
+
+export const copyMealsFromDate = async (
+  sourceDate: Date,
+  targetDate: Date,
+  mealType?: string,
+): Promise<{ copiedCount: number; meals: MealLog[] }> => {
+  const start = new Date(sourceDate);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(sourceDate);
+  end.setHours(23, 59, 59, 999);
+
+  return request<{ copiedCount: number; meals: MealLog[] }>("/meals/copy", "POST", {
+    sourceStartDate: start.toISOString(),
+    sourceEndDate: end.toISOString(),
+    targetDate: targetDate.toISOString(),
+    ...(mealType ? { mealType } : {}),
+  });
 };
 
 export const fetchDashboardStats = async (startDate: Date, endDate: Date, sport?: string, excludeFuture?: boolean): Promise<any> => {

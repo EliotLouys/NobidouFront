@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import {
   StyleSheet,
   View,
@@ -11,6 +11,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useStrava } from "../../context/StravaContext";
 import StravaActivityCard from "../../components/StravaActivityCard";
 import SportFilterTabs from "../../components/SportFilterTabs";
+import ActivityDetailModal from "../../components/ActivityDetailModal";
+import { StravaActivity } from "../../types/strava";
+import { formatDistanceKm } from "../../utils/strava";
 
 export default function HistoryScreen() {
   const {
@@ -24,11 +27,31 @@ export default function HistoryScreen() {
     error,
   } = useStrava();
 
+  const [onlyCommutes, setOnlyCommutes] = useState(false);
+  const [selectedActivity, setSelectedActivity] =
+    useState<StravaActivity | null>(null);
+
+  const displayedActivities = useMemo(() => {
+    if (!onlyCommutes) return filteredActivities;
+    return filteredActivities.filter((act) => Boolean(act.commute));
+  }, [filteredActivities, onlyCommutes]);
+
+  const totalDistanceMeters = useMemo(
+    () =>
+      displayedActivities.reduce(
+        (sum, act) => sum + (act.distance || 0),
+        0,
+      ),
+    [displayedActivities],
+  );
+
   if (!isAuthenticated) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.emptyContainer}>
-          <Text style={styles.emptyText}>Connecte Strava pour voir tes trajets.</Text>
+          <Text style={styles.emptyText}>
+            Connecte Strava pour voir tes trajets.
+          </Text>
           <TouchableOpacity style={styles.cta} onPress={connect}>
             <Text style={styles.ctaText}>Se connecter</Text>
           </TouchableOpacity>
@@ -39,11 +62,11 @@ export default function HistoryScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <View style={styles.container}>
         <FlatList
-          data={filteredActivities}
-          keyExtractor={(item) => item.id.toString()}
+          data={displayedActivities}
+          keyExtractor={(item) => item.id_str ?? String(item.id)}
           ListHeaderComponent={
             <View style={styles.headerContainer}>
               <Text style={styles.headerTitle}>Historique Strava</Text>
@@ -51,9 +74,38 @@ export default function HistoryScreen() {
                 activeFilter={sportFilter}
                 onFilterChange={setSportFilter}
               />
+              <View style={styles.subFilterRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.commuteFilterChip,
+                    onlyCommutes && styles.commuteFilterChipActive,
+                  ]}
+                  onPress={() => setOnlyCommutes((prev) => !prev)}
+                >
+                  <Text
+                    style={[
+                      styles.commuteFilterText,
+                      onlyCommutes && styles.commuteFilterTextActive,
+                    ]}
+                  >
+                    🚲 Vélotaf uniquement
+                  </Text>
+                </TouchableOpacity>
+
+                <Text style={styles.summaryText}>
+                  {displayedActivities.length} sortie
+                  {displayedActivities.length > 1 ? "s" : ""} ·{" "}
+                  {formatDistanceKm(totalDistanceMeters, 1)}
+                </Text>
+              </View>
             </View>
           }
-          renderItem={({ item }) => <StravaActivityCard activity={item} />}
+          renderItem={({ item }) => (
+            <StravaActivityCard
+              activity={item}
+              onPress={setSelectedActivity}
+            />
+          )}
           contentContainerStyle={styles.listContainer}
           refreshControl={
             <RefreshControl
@@ -65,10 +117,18 @@ export default function HistoryScreen() {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyText}>
-                Aucune activité trouvée pour ce sport.
+                {onlyCommutes
+                  ? "Aucun trajet Vélotaf trouvé pour ce filtre."
+                  : "Aucune activité trouvée pour ce sport."}
               </Text>
             </View>
           }
+        />
+
+        <ActivityDetailModal
+          activity={selectedActivity}
+          visible={Boolean(selectedActivity)}
+          onClose={() => setSelectedActivity(null)}
         />
       </View>
     </SafeAreaView>
@@ -78,11 +138,58 @@ export default function HistoryScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#f3f4f6" },
   container: { flex: 1 },
-  headerContainer: { paddingHorizontal: 16, paddingTop: 16, marginBottom: 8 },
-  headerTitle: { fontSize: 24, fontWeight: "bold", color: "#111827", marginBottom: 16 },
+  headerContainer: { paddingHorizontal: 16, paddingTop: 16, marginBottom: 4 },
+  headerTitle: {
+    fontSize: 24,
+    fontWeight: "bold",
+    color: "#111827",
+    marginBottom: 16,
+  },
+  subFilterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 8,
+    gap: 10,
+  },
+  commuteFilterChip: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  commuteFilterChipActive: {
+    backgroundColor: "#047857",
+    borderColor: "#047857",
+  },
+  commuteFilterText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#374151",
+  },
+  commuteFilterTextActive: {
+    color: "#ffffff",
+  },
+  summaryText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#6b7280",
+  },
   listContainer: { paddingBottom: 20 },
-  emptyContainer: { padding: 40, alignItems: "center", flex: 1, justifyContent: 'center' },
-  emptyText: { color: "#6b7280", fontSize: 15, fontStyle: "italic", textAlign: 'center' },
+  emptyContainer: {
+    padding: 40,
+    alignItems: "center",
+    flex: 1,
+    justifyContent: "center",
+  },
+  emptyText: {
+    color: "#6b7280",
+    fontSize: 15,
+    fontStyle: "italic",
+    textAlign: "center",
+  },
   cta: {
     marginTop: 20,
     backgroundColor: "#fc4c02",
