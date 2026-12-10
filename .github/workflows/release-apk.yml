@@ -36,8 +36,10 @@ jobs:
       - name: Setup Expo and EAS
         uses: expo/expo-github-action@v8
         with:
-          eas-version: 27.11.0
           token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install eas-cli via npm
+        run: npm install -g eas-cli --engine-strict=false
 
       - name: Extract Version (e.g. gets 1.2.3 from release/v1.2.3)
         run: |
